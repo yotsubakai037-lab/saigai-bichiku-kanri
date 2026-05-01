@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>災害用備蓄品管理システム</title>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js"></script>
   <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
@@ -18,6 +20,27 @@
 <div id="root"></div>
 <script type="text/babel">
 const { useState, useEffect, useMemo } = React;
+
+/* ══════════════════════════════════════════════════
+   Firebase 設定（ここを書き換えてください）
+   ══════════════════════════════════════════════════
+   【手順】
+   1. https://console.firebase.google.com/ でプロジェクト作成
+   2. 「Realtime Database」を有効化 → テストモードで開始
+   3. プロジェクト設定（歯車）→ マイアプリ → ウェブアプリ追加
+   4. 表示された設定値を下記の YOUR_XXX 部分に上書きして保存
+   ══════════════════════════════════════════════════ */
+const FIREBASE_CONFIG = {
+  apiKey:      "AIzaSyAZ8-bx9UyqHppVKImc0e0fm4P4DapwjYc",
+  authDomain:  "saugaibitikukannri.firebaseapp.com",
+  databaseURL: "https://saugaibitikukannri-default-rtdb.firebaseio.com",
+  projectId:   "saugaibitikukannri",
+  appId:       "1:115316289182:web:06e27e57008170a283958f",
+};
+
+const FB_OK = !FIREBASE_CONFIG.apiKey.startsWith('YOUR_');
+if (FB_OK && !firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+const db = FB_OK ? firebase.database() : null;
 
 /* ══════════ 定数 ══════════ */
 const CATEGORIES = [
@@ -41,7 +64,6 @@ const SORT_OPTIONS = [
   { value:'qty_asc',     label:'在庫が少ない順' },
 ];
 
-const STORAGE_KEY = 'saigai_stock_v2';
 const PIN_KEY     = 'saigai_admin_pin';
 const SESSION_KEY = 'saigai_admin_session';
 
@@ -61,12 +83,9 @@ const fmtDate = s => {
   const d=parseDate(s);
   return `${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}`;
 };
-const genId     = () => Date.now().toString(36)+Math.random().toString(36).slice(2);
-const loadItems = () => { try { const r=localStorage.getItem(STORAGE_KEY); return r?JSON.parse(r):[]; } catch{ return []; } };
-const saveItems = items => localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
-const getPin    = ()   => localStorage.getItem(PIN_KEY) || '1234';
-const isAdminSession = () => sessionStorage.getItem(SESSION_KEY)==='true';
-const setAdminSession= v => v ? sessionStorage.setItem(SESSION_KEY,'true') : sessionStorage.removeItem(SESSION_KEY);
+const getPin         = ()  => localStorage.getItem(PIN_KEY) || '1234';
+const isAdminSession = ()  => sessionStorage.getItem(SESSION_KEY)==='true';
+const setAdminSession= v   => v ? sessionStorage.setItem(SESSION_KEY,'true') : sessionStorage.removeItem(SESSION_KEY);
 
 /* ══════════ CSV出力 ══════════ */
 const downloadCSV = items => {
@@ -76,7 +95,7 @@ const downloadCSV = items => {
     const dl=s.days===null?'—':s.days<0?`${Math.abs(s.days)}日超過`:`あと${s.days}日`;
     return [`"${(i.name||'').replace(/"/g,'""')}"`,i.category||'その他',i.location||'—',i.quantity,fmtDate(i.expiry),s.label,dl];
   });
-  const csv='\uFEFF'+[header,...rows].map(r=>r.join(',')).join('\r\n');
+  const csv='﻿'+[header,...rows].map(r=>r.join(',')).join('\r\n');
   const a=Object.assign(document.createElement('a'),{
     href:URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'})),
     download:`備蓄品在庫リスト_${new Date().toISOString().slice(0,10).replace(/-/g,'')}.csv`,
@@ -101,6 +120,8 @@ const Icon=({name,size=16,className=''})=>{
     eye:     <><path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></>,
     map:     <path strokeLinecap="round" strokeLinejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>,
     cog:     <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>,
+    wifi:    <><path strokeLinecap="round" strokeLinejoin="round" d="M8.111 16.404a5.5 5.5 0 017.778 0M12 20h.01m-7.08-7.071c3.904-3.905 10.236-3.905 14.141 0M1.394 9.393c5.857-5.857 15.355-5.857 21.213 0"/></>,
+    wifioff: <><path strokeLinecap="round" strokeLinejoin="round" d="M9.172 16.172a4 4 0 015.656 0M12 20h.01M3 3l18 18"/><path strokeLinecap="round" strokeLinejoin="round" d="M10.584 10.587a5 5 0 016.187.936M6.22 6.22A10.5 10.5 0 0117.78 17.78"/></>,
   };
   return (
     <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24"
@@ -122,6 +143,51 @@ const LocationBadge=({location})=>{
   if(!location) return null;
   return <span className="inline-flex items-center gap-0.5 text-xs px-2 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200"><Icon name="map" size={11}/>{location}</span>;
 };
+
+/* ══════════ Firebase未設定画面 ══════════ */
+const SetupScreen=()=>(
+  <div className="max-w-2xl mx-auto px-4 py-10">
+    <div className="bg-white rounded-2xl shadow-md p-6 border border-orange-100">
+      <div className="flex items-center gap-3 mb-4">
+        <Icon name="warning" size={24} className="text-orange-500"/>
+        <h1 className="text-lg font-bold text-gray-800">Firebase の設定が必要です</h1>
+      </div>
+      <p className="text-sm text-gray-600 mb-5">
+        複数デバイス間でデータを共有するには Firebase Realtime Database の設定が必要です。<br/>
+        以下の手順で <code className="bg-gray-100 px-1 rounded">index.html</code> を編集してください。
+      </p>
+      <ol className="text-sm text-gray-700 space-y-4 mb-6">
+        <li className="flex gap-3">
+          <span className="w-6 h-6 bg-blue-500 text-white rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">1</span>
+          <div><a className="text-blue-600 underline" href="https://console.firebase.google.com/" target="_blank">console.firebase.google.com</a> にアクセスして新しいプロジェクトを作成</div>
+        </li>
+        <li className="flex gap-3">
+          <span className="w-6 h-6 bg-blue-500 text-white rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">2</span>
+          <div>左メニュー「構築」→「<strong>Realtime Database</strong>」→「データベースを作成」→ <strong>テストモードで開始</strong></div>
+        </li>
+        <li className="flex gap-3">
+          <span className="w-6 h-6 bg-blue-500 text-white rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">3</span>
+          <div>歯車アイコン →「プロジェクトの設定」→「マイアプリ」→ ウェブアプリ（<code className="bg-gray-100 px-1 rounded">&lt;/&gt;</code>）を追加 → 設定オブジェクトをコピー</div>
+        </li>
+        <li className="flex gap-3">
+          <span className="w-6 h-6 bg-blue-500 text-white rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">4</span>
+          <div>
+            <code className="bg-gray-100 px-1 rounded">index.html</code> をメモ帳等で開き、<code className="bg-orange-50 border border-orange-200 px-1.5 rounded">FIREBASE_CONFIG</code> の値をコピーした値に書き換えて保存
+            <div className="bg-gray-50 rounded-lg p-3 mt-2 font-mono text-xs text-gray-600 border border-gray-200 leading-relaxed">
+              <span className="text-gray-400">{"// 書き換え前（例）"}</span><br/>
+              {"apiKey: \"YOUR_API_KEY\","}<br/><br/>
+              <span className="text-gray-400">{"// 書き換え後（例）"}</span><br/>
+              <span className="text-green-700">{"apiKey: \"AIzaSyXXXXXXXXXXX\","}</span>
+            </div>
+          </div>
+        </li>
+      </ol>
+      <div className="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 text-xs text-blue-700">
+        <strong>セキュリティについて:</strong> テストモードは30日間、誰でも読み書きできます。施設内のみで使用する場合は問題ありませんが、期限後は Firebase Console でルールを延長してください。
+      </div>
+    </div>
+  </div>
+);
 
 /* ══════════ PINモーダル ══════════ */
 const PinModal=({onSuccess,onClose})=>{
@@ -172,6 +238,7 @@ const SettingsModal=({onClose})=>{
         <input type="password" value={confirm} onChange={e=>setConfirm(e.target.value)} placeholder="確認（もう一度）"
           className="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm mb-3 focus:outline-none focus:ring-2 focus:ring-blue-300"/>
         <button onClick={save} className="w-full py-2 text-sm rounded-lg bg-gray-700 text-white hover:bg-gray-800 transition">PINを変更</button>
+        <p className="text-xs text-gray-400 mt-3 text-center">※ PINはこのデバイスのみに保存されます</p>
       </div>
     </div>
   );
@@ -277,7 +344,9 @@ const ItemRow=({item,isAdmin,onUpdate,onDelete,onEdit})=>{
 
 /* ══════════ メインアプリ ══════════ */
 const App=()=>{
-  const [items,          setItems]          = useState(loadItems);
+  const [items,          setItems]          = useState([]);
+  const [loading,        setLoading]        = useState(true);
+  const [connected,      setConnected]      = useState(null);
   const [isAdmin,        setIsAdmin]        = useState(isAdminSession);
   const [showPin,        setShowPin]        = useState(false);
   const [showSettings,   setShowSettings]   = useState(false);
@@ -289,12 +358,42 @@ const App=()=>{
   const [searchQuery,    setSearchQuery]    = useState('');
   const [sortOrder,      setSortOrder]      = useState('status');
 
-  useEffect(()=>{ saveItems(items); },[items]);
+  useEffect(()=>{
+    // 接続状態の監視
+    const connRef = db.ref('.info/connected');
+    connRef.on('value', snap => setConnected(snap.val() === true));
 
-  const addItem   = form => { setItems(prev=>[...prev,{id:genId(),...form}]); setShowForm(false); };
-  const updateItem= (id,patch) => setItems(prev=>prev.map(i=>i.id===id?{...i,...patch}:i));
-  const deleteItem= id => { if(!window.confirm('このアイテムを削除しますか？')) return; setItems(prev=>prev.filter(i=>i.id!==id)); };
-  const saveEdit  = form => { updateItem(editItem.id,form); setEditItem(null); };
+    // データのリアルタイム同期
+    const itemsRef = db.ref('items');
+    itemsRef.on('value', snap => {
+      const val = snap.val();
+      setItems(val ? Object.entries(val).map(([id, data]) => ({ ...data, id })) : []);
+      setLoading(false);
+    }, () => setLoading(false));
+
+    return () => {
+      connRef.off('value');
+      itemsRef.off('value');
+    };
+  }, []);
+
+  const addItem = form => {
+    const ref = db.ref('items').push();
+    ref.set({ ...form });
+    setShowForm(false);
+  };
+
+  const updateItem = (id, patch) => db.ref(`items/${id}`).update(patch);
+
+  const deleteItem = id => {
+    if (!window.confirm('このアイテムを削除しますか？')) return;
+    db.ref(`items/${id}`).remove();
+  };
+
+  const saveEdit = form => {
+    updateItem(editItem.id, form);
+    setEditItem(null);
+  };
 
   const stats=useMemo(()=>({
     expired:items.filter(i=>getStatus(i.expiry).color==='red').length,
@@ -330,6 +429,15 @@ const App=()=>{
   const hasFilter=filterStatus!=='all'||filterCategory!=='all'||filterLocation!=='all';
   const clearFilters=()=>{ setFilterStatus('all'); setFilterCategory('all'); setFilterLocation('all'); };
 
+  if (loading) return (
+    <div className="flex items-center justify-center min-h-screen">
+      <div className="text-center text-gray-400">
+        <div className="w-8 h-8 border-2 border-blue-300 border-t-blue-500 rounded-full animate-spin mx-auto mb-3"></div>
+        <p className="text-sm">データを読み込み中...</p>
+      </div>
+    </div>
+  );
+
   return (
     <div className="max-w-2xl mx-auto px-4 py-6">
       {showPin&&<PinModal onSuccess={()=>{ setIsAdmin(true); setAdminSession(true); setShowPin(false); }} onClose={()=>setShowPin(false)}/>}
@@ -339,7 +447,11 @@ const App=()=>{
       <div className="mb-5 flex items-start justify-between gap-2">
         <div>
           <h1 className="text-xl font-bold text-gray-800 leading-tight">災害用備蓄品管理システム</h1>
-          <p className="text-xs text-gray-400">在庫・期限をリアルタイムに管理</p>
+          <div className="flex items-center gap-1.5 mt-0.5">
+            {connected === true  && <><span className="w-2 h-2 rounded-full bg-green-400 inline-block"></span><span className="text-xs text-green-600">同期中</span></>}
+            {connected === false && <><span className="w-2 h-2 rounded-full bg-red-400 inline-block"></span><span className="text-xs text-red-500">オフライン</span></>}
+            {connected === null  && <><span className="w-2 h-2 rounded-full bg-gray-300 inline-block"></span><span className="text-xs text-gray-400">接続中...</span></>}
+          </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {isAdmin&&<button onClick={()=>setShowSettings(true)} className="w-8 h-8 rounded-lg text-gray-400 hover:bg-gray-100 flex items-center justify-center transition"><Icon name="cog" size={16}/></button>}
@@ -451,12 +563,13 @@ const App=()=>{
         <ItemRow key={item.id} item={item} isAdmin={isAdmin} onUpdate={updateItem} onDelete={deleteItem} onEdit={setEditItem}/>
       ))}
 
-      <p className="text-center text-xs text-gray-300 mt-8">データはブラウザのローカルストレージに保存されます</p>
+      <p className="text-center text-xs text-gray-300 mt-8">データは Firebase Realtime Database に保存・同期されます</p>
     </div>
   );
 };
 
-ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+const Root = () => !FB_OK ? <SetupScreen/> : <App/>;
+ReactDOM.createRoot(document.getElementById('root')).render(<Root/>);
 </script>
 </body>
 </html>
